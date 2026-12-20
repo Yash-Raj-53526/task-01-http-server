@@ -1,13 +1,9 @@
 const express = require("express");
 const { z } = require("zod");
+const db = require("./db");
 
 const app = express();
 app.use(express.json());
-
-const users = [
-  { id: 1, name: "Asha", age: 25 },
-  { id: 2, name: "Ravi", age: 30 },
-];
 
 // An error that carries an HTTP status code
 class HttpError extends Error {
@@ -41,18 +37,28 @@ const validate = (schema) => (req, res, next) => {
 // Routes
 app.get("/", (req, res) => res.json({ message: "API is running" }));
 app.get("/health", (req, res) => res.json({ status: "ok" }));
-app.get("/users", (req, res) => res.json(users));
+
+app.get("/users", (req, res) => {
+  const users = db.prepare("SELECT id, name, age FROM users ORDER BY id").all();
+  res.json(users);
+});
 
 app.get("/users/:id", (req, res, next) => {
-  const user = users.find((u) => u.id === Number(req.params.id));
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    return next(new HttpError(400, "id must be a whole number"));
+  }
+  const user = db.prepare("SELECT id, name, age FROM users WHERE id = ?").get(id);
   if (!user) return next(new HttpError(404, "User not found"));
   res.json(user);
 });
 
 app.post("/users", validate(createUserSchema), (req, res) => {
-  const user = { id: users.length + 1, ...req.body };
-  users.push(user);
-  res.status(201).json(user);
+  const { name, age } = req.body;
+  const result = db
+    .prepare("INSERT INTO users (name, age) VALUES (?, ?)")
+    .run(name, age);
+  res.status(201).json({ id: Number(result.lastInsertRowid), name, age });
 });
 
 // Test route: always fails, to prove 500 errors hide the stack trace
